@@ -33,6 +33,39 @@ public class MapMods : BaseSettingsPlugin<MapModsSettings>
     {
         _saveFilePath = Path.Combine(DirectoryFullName, "map_mods.json");
         LoadDatabase();
+        PrePopulateFromTranslationDatabase();
+    }
+
+    private void PrePopulateFromTranslationDatabase()
+    {
+        bool changed = false;
+        foreach (var entry in TranslationDatabase.Entries)
+        {
+            // Usa o Display como chave provisória — será substituído pelo RawName real no hover
+            var key = "pre_" + entry.Display
+                .Replace(" ", "_")
+                .Replace("%", "PCT")
+                .Replace("#", "NUM")
+                .Replace(",", "")
+                .Replace("'", "")
+                .Replace("(", "")
+                .Replace(")", "")
+                .Replace("+", "")
+                .Replace("-", "");
+            key = key.Length > 80 ? key[..80] : key;
+
+            if (_modDatabase.ContainsKey(key)) continue;
+
+            _modDatabase[key] = new ModClassification
+            {
+                ModId       = key,
+                DisplayText = entry.Display,
+                Rating      = entry.Rating,
+            };
+            changed = true;
+        }
+
+        if (changed) SaveDatabase();
     }
 
     public override void Render()
@@ -251,12 +284,25 @@ public class MapMods : BaseSettingsPlugin<MapModsSettings>
 
             if (!_modDatabase.ContainsKey(modId))
             {
+                // Verifica se existe entrada pre_ com mesmo DisplayText para herdar o rating
+                var preKey = _modDatabase.Keys.FirstOrDefault(k =>
+                    k.StartsWith("pre_") && _modDatabase[k].DisplayText == text);
+
+                var ratingToUse = preKey != null
+                    ? _modDatabase[preKey].Rating  // herda rating que o player pode ter editado
+                    : suggestedRating;
+
                 _modDatabase[modId] = new ModClassification
                 {
                     ModId       = modId,
                     DisplayText = text,
-                    Rating      = suggestedRating,
+                    Rating      = ratingToUse,
                 };
+
+                // Remove a entrada pre_ duplicada
+                if (preKey != null)
+                    _modDatabase.Remove(preKey);
+
                 SaveDatabase();
             }
             else if (_modDatabase[modId].DisplayText != text && !string.IsNullOrEmpty(text))
